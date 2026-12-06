@@ -888,7 +888,7 @@ function server_class:respond(connection, request)
 	end
 	if not ok then
 		log('http: ' .. request.method .. ' ' .. request.full_path .. ' failed: ' .. tostring(response))
-		response = http.response(500)
+		response = http.response(500, tostring(response))
 	end
 
 	if connection.closed or connection.closing then

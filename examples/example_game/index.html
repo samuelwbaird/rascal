@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>Three Way Standoff</title>
+	<link href="stump.css" rel="stylesheet">
+	<style>
+		body { padding: 4ex; max-width: 80ex;}
+		
+		button { border: solid 2px grey; background: none; cursor: pointer; padding: 0.4rem 0.8rem; border-radius: 0.5rem; }
+		button:hover { background: #eee; }
+		button:active { background: #ddd; }
+		
+		.title {
+			font-size: 2em; font-weight: bold;
+			transition: font-size 0.2s ease-in-out;
+			flex: 1;
+		}
+
+		#home_screen { display: flex; flex-direction: column; align-items: center; text-align: center;}
+		#game_screen {}
+	</style>
+</head>
+<body>
+	<div class="title">Three Way Standoff</div>
+
+	<div id="home_screen">
+		<p>Join the lobby and wait for 2 other players to take part in a three way standoff</p>
+		<button id="btn_join">Join the lobby</button>
+		<div class="spacer"></div>
+		<p>This example game demonstrates use of a game api, separate game and http thread, websockets, and with coroutines used to linearise game logic (see game_controller:game_coroutine()).</p>
+	</div>
+
+	<div id="lobby_screen" style="display: none;">
+		<p>You are in the lobby, prepare yourself for the standoff</p>
+		<p id="lobby_count"></p>
+	</div>
+
+	<div id="standoff_screen" style="display: none;">
+		<p id="standoff_intro"></p>
+	</div>
+	
+	<script type="module">
+		import { $, connectSocket } from './stump.js';
+		
+		function setScreen(screen) {
+			$('#home_screen').show(screen == 'home');
+			$('#lobby_screen').show(screen == 'lobby');
+			$('#standoff_screen').show(screen == 'standoff');
+			$('.title').style({ 'fontSize': (screen == 'home' ? '2em' : '1.5em'), });
+		}
+		setScreen('home');
+		
+		function update(message) {
+			if (message.type == 'state_lobby') {
+				setScreen('lobby');
+				$('#lobby_count').text(message.data.count + '/3 players waiting');
+			} else if (message.type == 'state_standoff') {
+				setScreen('standoff');
+			} else if (message.type == 'set_names') {
+				$('#standoff_intro').text('You are "' + message.data.name + '", ready yourself to shoot. Use the mouse to aim at your target, fire only when you\'re told to draw.');
+			}
+		}
+		
+		document.getElementById('btn_join').addEventListener('click', async () => {
+			const response = await fetch('api/join_lobby');
+			const json = await response.json();
+			// after we join the lobby, we can open a websocket with our session ID
+			const socket = connectSocket('/api/socket', { session_id: json.session_id });
+			socket.onmessage = (message) => {
+				update(message);
+			}
+		});
+	</script>
+</body>
+</html>
