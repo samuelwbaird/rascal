@@ -19,16 +19,17 @@ class Selection {
 		for (const n of this.query()) {
 			fn(n);
 		}
+		return this;
 	}
 	
 	show (visible = true) {
-		this.apply((n) => {
+		return this.apply((n) => {
 			n.style.display = (visible ? '': 'none');
 		});
 	}
 	
 	style (styleProps) {
-		this.apply((n) => {
+		return this.apply((n) => {
 			for (const [name, v] of Object.entries(styleProps)) {
 				n.style[name] = v;
 			}
@@ -36,13 +37,19 @@ class Selection {
 	}
 	
 	text (innerText) {
-		this.apply((n) => {
+		return this.apply((n) => {
 			n.innerText = innerText;
 		});
 	}
 	
+	html (innerHTML) {
+		return this.apply((n) => {
+			n.innerHTML = innerHTML;
+		});
+	}
+	
 	setClass(className, active) {
-		this.apply((n) => {
+		return this.apply((n) => {
 			if (active && !n.classList.contains(className)) {
 				n.classList.add(className);
 			} else if (!active && n.classList.contains(className)) {
@@ -62,7 +69,7 @@ export function connectSocket(url, params = null, handler = null) {
 	handler = handler ?? {};
 	
 	const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-	const socket = new WebSocket(protocol + '//' + location.host + url + '?' + (new URLSearchParams(params ?? {})).toString());
+	let socket = new WebSocket(protocol + '//' + location.host + url + '?' + (new URLSearchParams(params ?? {})).toString());
 	socket.onmessage = (message) => {
 		if (handler.onmessage && !handler.closed) {
 			handler.onmessage(JSON.parse(message.data));
@@ -72,17 +79,16 @@ export function connectSocket(url, params = null, handler = null) {
 		setTimeout(connectSocket, 1000, url, params, handler);
 	}
 	
-	handler.socket = socket;
 	handler.send = (message) => {
-		if (handler.socket && handler.socket.readyState === WebSocket.OPEN) {
-			handler.socket.send(JSON.stringify(message));
+		if (socket && socket.readyState === WebSocket.OPEN) {
+			socket.send(JSON.stringify(message));
 		}
 	}
 	handler.close = () => {
-		if (handler.socket) {
-			handler.socket.onclose = null;
-			handler.socket.close();
-			handler.socket = null;
+		if (socket) {
+			socket.onclose = null;
+			socket.close();
+			socket = null;
 		}
 	}
 	

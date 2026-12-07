@@ -208,10 +208,12 @@ end
 --   return item.score < 20
 -- end)
 function prelude.list:remove_where(predicate)
-	for _, v in ipairs(self) do
-		if predicate(v) then
+	local i = #self
+	while i > 0 do
+		if predicate(self[i]) then
 			table.remove(self, i)
 		end
+		i = i -1
 	end
 	return self
 end

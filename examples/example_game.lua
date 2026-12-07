@@ -12,8 +12,13 @@ local http = require('rascal.http')
 local services = require('rascal.services')
 local threads = require('rascal.threads')
 
+local test = arg[1] == '--test'
 local port = (tonumber(arg[1])) or 8083
 local static_directory = (arg[0]:match('^(.*)/[^/]*$') or '.') .. '/example_game/'
+
+if test then
+	return
+end
 
 -- the game thread, which owns all running games ------------------------------------------------------
 
@@ -99,6 +104,7 @@ threads.start(function ()
 			self.sessions[i].right.left = self.sessions[i]
 		end
 		self.sessions:with_each(function (session)
+			session.game = self
 			session:send('set_names', {
 				name = session.name,
 				left = session.left.name,
@@ -109,6 +115,16 @@ threads.start(function ()
 	
 	function game_controller:player_message(session, message)
 		-- echo last cursor position to the other players
+		if message.type == 'facing' then
+			self.sessions:with_each(function (other_session)
+				if other_session.left == session then
+					other_session:send('facing', { character = 1, facing = message.facing })
+				elseif other_session.right == session then
+					other_session:send('facing', { character = 2, facing = message.facing })
+				end
+			end)
+			
+		end
 		-- track and echo the chosen target for firing (if not already tracked, or round over)
 	end
 	
@@ -120,18 +136,25 @@ threads.start(function ()
 	
 	function game_controller:game_coroutine()
 		-- pause so the players can see the required number is ready in the lobby before the UI updates
-		coroutine.yield(1000 * 3)
+		coroutine.yield(1000 * 2)
 		-- show that a standoff has begun
 		self:send_all('state_standoff', {})
 		
 		-- 3 countdown messages
+		local messages = list({ 'Get ready son', 'Wait until they say draw', 'I\'m watching you', 'Steady' })
+		
+		for i = 1, 3 do
+			coroutine.yield(1000 * 3)
+			local index = math.random(1, #messages)
+			self:send_all('ready_message', { text = messages[index] })
+			messages:remove(index)
+		end
 
 		-- randomised additional wait time
 		coroutine.yield(math.random(1000, 4000))
-		
-		-- give the message to fire
-		local draw_time = messaging.utc_time()
+		-- give the message to draw
 		self:send_all('action_draw', {})
+		local draw_time = messaging.utc_time()
 
 		-- wait for at least one shot to come in
 		loop:suspend(self) -- suspend this coroutine until woken by a player message

@@ -19,7 +19,8 @@
 		}
 
 		#home_screen { display: flex; flex-direction: column; align-items: center; text-align: center;}
-		#game_screen {}
+		#standoff_screen { display: flex; flex-direction: column; align-items: center; text-align: center;}
+		#ready_message { text-align: center; }
 	</style>
 </head>
 <body>
@@ -39,6 +40,8 @@
 
 	<div id="standoff_screen" style="display: none;">
 		<p id="standoff_intro"></p>
+		<p id="ready_message" style="height: 80px;"></p>
+		<canvas id="field" width="400" height="350"></canvas> 
 	</div>
 	
 	<script type="module">
@@ -52,24 +55,89 @@
 		}
 		setScreen('home');
 		
+		const gunslingers = [
+			{ name: 'The Good', position: { x: 70, y: 160 }, angles: [-0.5, 0.5], facing: 0.5 },
+			{ name: 'The Bad', position: { x: 330, y: 30 }, angles: [1.65, 2.65], facing: 0.5 },
+			{ name: 'The Ugly', position: { x: 330, y: 310 }, angles: [3.6, 4.6], facing: 0.5 },
+		];
+		function angle(angles, facing) {
+			return (angles[1] * facing) + (angles[0] * (1 - facing));
+		}
+		const ctx = document.getElementById('field').getContext('2d');
+		function renderField() {
+			ctx.reset();
+			ctx.fillStyle = '#df9065';
+			ctx.fillRect(0, 0, 400, 350);
+			requestAnimationFrame(renderField);
+			ctx.textAlign = 'center';
+			for (const gs of gunslingers) {
+				ctx.beginPath();
+				ctx.moveTo(gs.position.x, gs.position.y);
+				ctx.arc(gs.position.x, gs.position.y, 150, angle(gs.angles, gs.facing) - 0.2, angle(gs.angles, gs.facing) + 0.2);
+				
+				ctx.closePath();
+				ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
+				ctx.fill();
+
+				ctx.fillStyle = 'white';
+				ctx.font = '30px sans-serif'; ctx.fillText('🤠', gs.position.x, gs.position.y + 7);
+				ctx.font = '15px sans-serif'; ctx.fillText(gs.name, gs.position.x, gs.position.y + 25);
+			}
+		}
+		renderField();
+		
 		function update(message) {
 			if (message.type == 'state_lobby') {
 				setScreen('lobby');
 				$('#lobby_count').text(message.data.count + '/3 players waiting');
+				
 			} else if (message.type == 'state_standoff') {
 				setScreen('standoff');
+				$('#ready_message').text('');
+				$('#field').show(true);
+				
 			} else if (message.type == 'set_names') {
-				$('#standoff_intro').text('You are "' + message.data.name + '", ready yourself to shoot. Use the mouse to aim at your target, fire only when you\'re told to draw.');
+				$('#standoff_intro').html('You are <span style="font-weight: bold;">"' + message.data.name + '"</span>, ready yourself to shoot. Use the mouse to aim at your target, fire only when you\'re told to draw.');
+				gunslingers[0].name = message.data.name;
+				gunslingers[1].name = message.data.left;
+				gunslingers[2].name = message.data.right;
+				
+			} else if (message.type == 'ready_message') {
+				$('#ready_message').text(message.data.text);
+				$('#ready_message').style({ 'font-size': '1.5rem', 'opacity': 1, 'transition': 'none' });
+				requestAnimationFrame(() => {
+					$('#ready_message').style({ 'font-size': '2rem', 'opacity': 0, 'transition': 'font-size 1.5s ease-out, opacity 3s ease-in' });
+				})
+				
+			} else if (message.type == 'action_draw') {
+				$('#ready_message').text('DRAW!');
+				$('#ready_message').style({ 'font-size': '2rem', 'opacity': 1, 'transition': 'none' });
+				requestAnimationFrame(() => {
+					$('#ready_message').style({ 'font-size': '2.5rem', 'opacity': 0, 'transition': 'font-size 0.25s linear(0, 1.25, 1), opacity 2s linear(0, 0, 0, 1)' });
+				})
+				
+			} else if (message.type == 'facing') {
+				gunslingers[message.data.character].facing = message.data.facing
 			}
 		}
+		
+		let socket = null;
 		
 		document.getElementById('btn_join').addEventListener('click', async () => {
 			const response = await fetch('api/join_lobby');
 			const json = await response.json();
 			// after we join the lobby, we can open a websocket with our session ID
-			const socket = connectSocket('/api/socket', { session_id: json.session_id });
+			socket = connectSocket('/api/socket', { session_id: json.session_id });
 			socket.onmessage = (message) => {
 				update(message);
+			}
+		});
+		
+		// set the player facing value based on the mouse, if its over the canvas
+		document.getElementById('field').addEventListener('mousemove', (e) => {
+			gunslingers[0].facing = (e.offsetY / 350);
+			if (socket) {
+				socket.send({ type: 'facing', facing: gunslingers[0].facing })
 			}
 		});
 	</script>
