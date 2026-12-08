@@ -96,10 +96,12 @@ threads.start(function ()
 	
 	function game_controller:init(player_sessions)
 		self.sessions = player_sessions
+		self.state = 'waiting'
 		-- assign all players names, and let them know who is left and right of them
 		local names = { 'The Good', 'The Bad', 'The Ugly' }
 		for i, name in ipairs(names) do
 			self.sessions[i].name = name
+			self.sessions[i].facing = 0
 			self.sessions[i].right = self.sessions[(i % 3) + 1]
 			self.sessions[i].right.left = self.sessions[i]
 		end
@@ -115,7 +117,7 @@ threads.start(function ()
 	
 	function game_controller:player_message(session, message)
 		-- echo last cursor position to the other players
-		if message.type == 'facing' then
+		if message.type == 'facing' and self.state == 'waiting' then
 			self.sessions:with_each(function (other_session)
 				if other_session.left == session then
 					other_session:send('facing', { character = 1, facing = message.facing })
@@ -123,9 +125,21 @@ threads.start(function ()
 					other_session:send('facing', { character = 2, facing = message.facing })
 				end
 			end)
-			
 		end
 		-- track and echo the chosen target for firing (if not already tracked, or round over)
+		if message.type == 'fire' and self.state == 'draw' and not session.fired then
+			session.facing = message.facing
+			session.fired = true
+			session:send('freeze', { facing = message.facing, fired = true })
+			self.sessions:with_each(function (other_session)
+				if other_session.left == session then
+					other_session:send('facing', { character = 1, facing = message.facing, fired = true })
+				elseif other_session.right == session then
+					other_session:send('facing', { character = 2, facing = message.facing, fired = true })
+				end
+			end)
+			loop:resume(self)
+		end
 	end
 	
 	function game_controller:send_all(type, data)
@@ -153,6 +167,7 @@ threads.start(function ()
 		-- randomised additional wait time
 		coroutine.yield(math.random(1000, 4000))
 		-- give the message to draw
+		self.state = 'draw'
 		self:send_all('action_draw', {})
 		local draw_time = messaging.utc_time()
 
@@ -162,10 +177,33 @@ threads.start(function ()
 		-- wait for at least a full second since giving the command to fire
 		local now = messaging.utc_time()
 		if now - draw_time < 1 then
-			command.yield(1 - (now - draw_time))
+			coroutine.yield((1 - (now - draw_time)) * 1000)
 		end
 		
-		-- show the outcome
+		-- times up, freeze and show the outcome
+		self.state = 'done'
+		-- check who's dead
+		self.sessions:with_each(function (session)
+			session:send('freeze', { facing = session.facing })
+			if session.fired then
+				if session.facing < 0.3 then
+					session.left.dead = true
+				elseif session.facing > 0.7 then
+					session.right.dead = true
+				end
+			end
+		end)
+		
+		-- send a message to each session about who is dead
+		self.sessions:with_each(function (session)
+			session:send('dead', { session.dead or false, session.left.dead or false, session.right.dead or false })
+		end)
+		
+		coroutine.yield(1000 * 2)
+		self:send_all('ready_message', { text = 'I guess thats how it played out' })
+		coroutine.yield(1000 * 5)
+		self:send_all('state_home', {})
+		
 	end
 	
 	------------------------------------------------------

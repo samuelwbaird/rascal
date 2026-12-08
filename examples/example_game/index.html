@@ -55,11 +55,7 @@
 		}
 		setScreen('home');
 		
-		const gunslingers = [
-			{ name: 'The Good', position: { x: 70, y: 160 }, angles: [-0.5, 0.5], facing: 0.5 },
-			{ name: 'The Bad', position: { x: 330, y: 30 }, angles: [1.65, 2.65], facing: 0.5 },
-			{ name: 'The Ugly', position: { x: 330, y: 310 }, angles: [3.6, 4.6], facing: 0.5 },
-		];
+		const gunslingers = [];
 		function angle(angles, facing) {
 			return (angles[1] * facing) + (angles[0] * (1 - facing));
 		}
@@ -68,26 +64,36 @@
 			ctx.reset();
 			ctx.fillStyle = '#df9065';
 			ctx.fillRect(0, 0, 400, 350);
-			requestAnimationFrame(renderField);
 			ctx.textAlign = 'center';
 			for (const gs of gunslingers) {
 				ctx.beginPath();
 				ctx.moveTo(gs.position.x, gs.position.y);
 				ctx.arc(gs.position.x, gs.position.y, 150, angle(gs.angles, gs.facing) - 0.2, angle(gs.angles, gs.facing) + 0.2);
-				
 				ctx.closePath();
 				ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
 				ctx.fill();
 
 				ctx.fillStyle = 'white';
-				ctx.font = '30px sans-serif'; ctx.fillText('🤠', gs.position.x, gs.position.y + 7);
+				if (gs.dead) {
+					ctx.font = '40px sans-serif'; ctx.fillText('⚰️', gs.position.x, gs.position.y + 15);
+				} else {
+					ctx.font = '30px sans-serif'; ctx.fillText('🤠', gs.position.x, gs.position.y + 7);
+				}
 				ctx.font = '15px sans-serif'; ctx.fillText(gs.name, gs.position.x, gs.position.y + 25);
+				if (gs.fire > 0) {
+					ctx.font = '40px sans-serif'; ctx.fillText('💥', gs.position.x, gs.position.y + 17);
+					gs.fire--;
+				}
 			}
+			requestAnimationFrame(renderField);
 		}
 		renderField();
 		
 		function update(message) {
-			if (message.type == 'state_lobby') {
+			if (message.type == 'state_home') {
+				setScreen('home');
+				
+			} else if (message.type == 'state_lobby') {
 				setScreen('lobby');
 				$('#lobby_count').text(message.data.count + '/3 players waiting');
 				
@@ -98,9 +104,9 @@
 				
 			} else if (message.type == 'set_names') {
 				$('#standoff_intro').html('You are <span style="font-weight: bold;">"' + message.data.name + '"</span>, ready yourself to shoot. Use the mouse to aim at your target, fire only when you\'re told to draw.');
-				gunslingers[0].name = message.data.name;
-				gunslingers[1].name = message.data.left;
-				gunslingers[2].name = message.data.right;
+				gunslingers[0] = { name: message.data.name, position: { x: 70, y: 160 }, angles: [-0.5, 0.5], facing: 0.5 };
+				gunslingers[1] = { name: message.data.left, position: { x: 330, y: 30 }, angles: [1.65, 2.65], facing: 0.5 };
+				gunslingers[2] = { name: message.data.right, position: { x: 330, y: 310 }, angles: [3.6, 4.6], facing: 0.5 };
 				
 			} else if (message.type == 'ready_message') {
 				$('#ready_message').text(message.data.text);
@@ -118,6 +124,21 @@
 				
 			} else if (message.type == 'facing') {
 				gunslingers[message.data.character].facing = message.data.facing
+				if (message.data.fired) {
+					gunslingers[message.data.character].fire = 10;
+				}
+				
+			} else if (message.type == 'freeze') {
+				gunslingers[0].facing = message.data.facing
+				gunslingers[0].freeze = true;
+				if (message.data.fired) {
+					gunslingers[0].fire = 10;
+				}
+				
+			} else if (message.type == 'dead') {
+				gunslingers[0].dead = message.data[0];
+				gunslingers[1].dead = message.data[1];
+				gunslingers[2].dead = message.data[2];
 			}
 		}
 		
@@ -135,9 +156,17 @@
 		
 		// set the player facing value based on the mouse, if its over the canvas
 		document.getElementById('field').addEventListener('mousemove', (e) => {
-			gunslingers[0].facing = (e.offsetY / 350);
-			if (socket) {
+			if (socket && !gunslingers[0].freeze) {
+				gunslingers[0].facing = (e.offsetY / 350);
 				socket.send({ type: 'facing', facing: gunslingers[0].facing })
+			}
+		});
+		
+		// send a fire event on click
+		document.getElementById('field').addEventListener('click', (e) => {
+			if (socket && !gunslingers[0].freeze) {
+				gunslingers[0].facing = (e.offsetY / 350);
+				socket.send({ type: 'fire', facing: gunslingers[0].facing })
 			}
 		});
 	</script>
